@@ -10,9 +10,15 @@ data/raw/
 │  ├─ lv2_*.dbf
 │  ├─ lv2_*.shx
 │  └─ ...
-└─ heatwave/
-   └─ ISSUE_HW_DAY_YYYY-MM.xls
+├─ heatwave/
+│  └─ ISSUE_HW_DAY_YYYY-MM.xls
+└─ kosis/
+   ├─ 시군구별_외국인주민_현황_*.xlsx
+   ├─ 고령인구비율_시도_시_군_구_*.xlsx
+   └─ 외국인_노인인구_*.xlsx
 ```
+
+KOSIS 파일명은 `src/config.py`의 `KOSIS_*_XLSX` 값과 맞춰야 합니다.
 
 ## 필요 데이터
 

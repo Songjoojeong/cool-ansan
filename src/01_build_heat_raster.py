@@ -70,15 +70,28 @@ W = {'110':0.80,'120':1.00,'130':0.90,'140':0.60,'150':0.85,'160':0.75,
 if __name__ == '__main__':
     all_polys = []   # (area_of_bbox, weight, rings, is_industrial)
     gxmin = gymin = 1e18; gxmax = gymax = -1e18
-    for shp in sorted(glob.glob(LANDCOVER_GLOB)):
-        dbf = shp.replace('.shp', '.dbf')
+    shp_files = sorted(glob.glob(LANDCOVER_GLOB))
+    if not shp_files:
+        raise FileNotFoundError(f'토지피복 shapefile 없음: {LANDCOVER_GLOB}')
+    for shp in shp_files:
+        # 좌표계 확인: 이 스크립트는 shapefile 좌표가 EPSG:5186(중부원점, FN=600000)이라고 가정
+        prj = shp[:-4] + '.prj'
+        try:
+            prj_txt = open(prj, encoding='utf-8', errors='replace').read()
+            if '600000' not in prj_txt or '127' not in prj_txt:
+                print(f'[경고] {prj}: EPSG:5186(127E, FN=600000) 아님 — 쉼터 투영 좌표와 어긋날 수 있음')
+        except FileNotFoundError:
+            print(f'[경고] {prj} 없음 — 좌표계를 EPSG:5186으로 가정')
+        dbf = shp[:-4] + '.dbf'
         codes = read_dbf_codes(dbf)
         polys = read_shp_polygons(shp)
         assert len(codes) == len(polys), (shp, len(codes), len(polys))
-        kept = 0
+        kept = skipped = unknown = 0
         for code, p in zip(codes, polys):
-            if p is None: continue
+            if p is None:
+                skipped += 1; continue
             bbox, rings = p
+            if code not in W: unknown += 1
             w = W.get(code, 0.5)
             barea = (bbox[2]-bbox[0]) * (bbox[3]-bbox[1])
             all_polys.append((barea, w, rings, code))
@@ -86,6 +99,10 @@ if __name__ == '__main__':
             gxmax = max(gxmax, bbox[2]); gymax = max(gymax, bbox[3])
             kept += 1
         print(shp.split('/')[-1], 'polys:', kept)
+        if skipped:
+            print(f'  [경고] Polygon(type 5)이 아닌 레코드 {skipped}개 제외 (PolygonZ/M 포함 가능)')
+        if unknown:
+            print(f'  [경고] 가중치 표에 없는 L2_CODE {unknown}개 → 0.5, 클래스 0(미분류) 처리')
     print('extent (EPSG:5186):', gxmin, gymin, gxmax, gymax)
 
     # 20m 픽셀로 페인팅 → 5x5 블록 평균으로 100m 격자
