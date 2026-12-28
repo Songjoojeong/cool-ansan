@@ -6,8 +6,10 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
-from config import (RESULTS_JSON, GRID_META_PKL, HEAT100_NPY, CLS100_NPY, DIST100_NPY,
-                    SHELTERS_PROJECTED_CSV, SHELTERS_NIGHT_CSV, FIGURES_DIR)
+from config import (RESULTS_RAW_JSON, GRID_META_PKL, HEAT100_NPY, CLS100_NPY, DIST100_NPY,
+                    SHELTERS_PROJECTED_CSV, SHELTERS_NIGHT_CSV, FIGURES_DIR,
+                    ANALYSIS_BBOX_LONLAT as BB)
+from utils_projection import tm_forward
 from matplotlib.patches import Circle, FancyBboxPatch
 from matplotlib.colors import ListedColormap, LinearSegmentedColormap
 from matplotlib.lines import Line2D
@@ -19,7 +21,7 @@ for p in ["/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
 plt.rcParams['font.family'] = 'Noto Sans CJK JP'
 plt.rcParams['axes.unicode_minus'] = False
 
-R = json.load(open(RESULTS_JSON))
+R = json.load(open(RESULTS_RAW_JSON, encoding='utf-8'))
 meta = pickle.load(open(GRID_META_PKL, 'rb'))
 heat = np.load(HEAT100_NPY)
 cls  = np.load(CLS100_NPY)
@@ -28,12 +30,14 @@ an   = pd.read_csv(SHELTERS_PROJECTED_CSV)
 night= pd.read_csv(SHELTERS_NIGHT_CSV)
 CELL = meta['px']*meta['agg']; xmin, ymax = meta['xmin'], meta['ymax']
 
-# crop (analyze.py의 bbox)
-bx0,bx1,by0,by1 = 177856.82, 191572.21, 517317.09, 530660.22
+# crop (02 스크립트와 같은 bbox — config.ANALYSIS_BBOX_LONLAT)
+bx0, by1 = tm_forward(BB['lon_min'], BB['lat_max'])
+bx1, by0 = tm_forward(BB['lon_max'], BB['lat_min'])
 c0 = int((bx0-xmin)//CELL); c1 = int((bx1-xmin)//CELL)
 r0 = int((ymax-by1)//CELL); r1 = int((ymax-by0)//CELL)
 h  = heat[r0:r1, c0:c1]; cl = cls[r0:r1, c0:c1]; dd = D[r0:r1, c0:c1]
-ext = [bx0, bx1, by0, by1]
+# imshow extent 는 잘라낸 격자의 실제 셀 경계여야 쉼터 점·500m 원과 정렬된다
+ext = [xmin+c0*CELL, xmin+c1*CELL, ymax-r1*CELL, ymax-r0*CELL]
 
 def style_map(ax):
     ax.set_xticks([]); ax.set_yticks([])
@@ -61,15 +65,13 @@ for _, s in an[inbb].iterrows():
 # 라벨: 공업 클러스터 중심 = 반월산단
 iy, ix = np.where(cl==2)
 if len(ix):
-    mx = bx0+(np.median(ix)+0.5)*CELL; my = by1-(np.median(iy)+0.5)*CELL
+    mx = ext[0]+(np.median(ix)+0.5)*CELL; my = ext[3]-(np.median(iy)+0.5)*CELL
     ax.annotate(f'반월국가산단 일대(공업지역)\n격자 {R["ind_uncov500"]:.0f}%가 쉼터 도보 500m 밖',
                 xy=(mx,my), xytext=(bx0+900, by0+3600), color='white', fontsize=10.5,
                 arrowprops=dict(arrowstyle='->', color='white', lw=1.3))
-wx, wy = 178950+ (126.7925-126.750)*0, 0  # placeholder
-from math import nan
-# 원곡동 좌표 투영값(analyze와 동일식 근사): 수동 계산 대신 비례 근사 회피 → 직접 값
-# (126.7925,37.3285) ≈ X=181594, Y=525474  (검증된 투영식으로 사전계산)
-ax.annotate('원곡동(외국인 밀집)', xy=(181594, 525474), xytext=(178300, 528900),
+# 원곡동 (126.7925, 37.3285) — 02와 같은 투영식으로 계산
+wx, wy = tm_forward(126.7925, 37.3285)
+ax.annotate('원곡동(외국인 밀집)', xy=(float(wx), float(wy)), xytext=(178300, 528900),
             color='white', fontsize=10.5,
             arrowprops=dict(arrowstyle='->', color='white', lw=1.3))
 ax.set_title('(A) 안산 도심·반월산단 일원 열환경 지수 × 무더위쉼터 배치·도보 500m 커버리지', fontsize=12)
@@ -92,7 +94,8 @@ leg = [Line2D([0],[0], marker='s', color='none', markerfacecolor='#d62728', mark
        Line2D([0],[0], marker='o', color='none', markerfacecolor='#19c3ff', markersize=7, label='무더위쉼터')]
 ax.legend(handles=leg, loc='lower right', framealpha=0.9, fontsize=9)
 style_map(ax)
-fig.suptitle('[그림 1] 공간 미스매치 — 열환경 지수는 환경부 토지피복지도(중분류) 100m 격자 분석, 쉼터는 행정안전부 무더위쉼터 데이터(2026년, 안산시 330곳)',
+N_SH = int(R['n_shelter'])
+fig.suptitle(f'[그림 1] 공간 미스매치 — 열환경 지수는 환경부 토지피복지도(중분류) 100m 격자 분석, 쉼터는 행정안전부 무더위쉼터 데이터(2026년, 안산시 {N_SH}곳)',
              fontsize=11, y=0.99)
 fig.tight_layout()
 fig.savefig(FIGURES_DIR / '그림1_공간미스매치_열환경x쉼터.png', dpi=170, bbox_inches='tight')
@@ -102,15 +105,15 @@ plt.close(fig)
 fig, axes = plt.subplots(1, 2, figsize=(14.5, 5.6))
 ax = axes[0]
 stages = ['전체 쉼터', '운영시간\n기재', '20시 이후\n운영(기재분 중)', '야간개방\n표시(Y)']
-vals = [330, R['hours_filled'], R['night_run'], R['nightflag_Y']]
+vals = [N_SH, R['hours_filled'], R['night_run'], R['nightflag_Y']]
 colors = ['#4c72b0', '#6baed6', '#fd8d3c', '#d62728']
 bars = ax.bar(stages, vals, color=colors, width=0.62)
 for b, v in zip(bars, vals):
     ax.text(b.get_x()+b.get_width()/2, v+5, f'{v}곳', ha='center', fontsize=12, fontweight='bold')
-ax.text(1, 250, f'운영시간 미기재\n{330-R["hours_filled"]}곳 (78.5%)', ha='center', fontsize=10,
+ax.text(1, 250, f'운영시간 미기재\n{N_SH-R["hours_filled"]}곳 ({(N_SH-R["hours_filled"])/N_SH*100:.1f}%)', ha='center', fontsize=10,
         color='#555', bbox=dict(boxstyle='round', fc='#f5f5f5', ec='#ccc'))
 ax.set_ylim(0, 360); ax.set_ylabel('쉼터 수 (곳)')
-ax.set_title('(A) 야간 운영 확인 가능 쉼터: 330곳 중 20곳(6.1%)', fontsize=12)
+ax.set_title(f"(A) 야간 운영 확인 가능 쉼터: {N_SH}곳 중 {R['night_shelters']}곳({R['night_shelters']/N_SH*100:.1f}%)", fontsize=12)
 ax.spines[['top','right']].set_visible(False)
 
 ax = axes[1]
@@ -118,17 +121,17 @@ cats = ['주거지역 격자', '공업지역 격자\n(반월산단 등)']
 day_ = [R['res_uncov500'], R['ind_uncov500']]
 nit_ = [R['res_uncov500_night'], R['ind_uncov500_night']]
 x = np.arange(2); wdt = 0.34
-b1 = ax.bar(x-wdt/2, day_, wdt, color='#4c72b0', label='주간 (전체 330곳 기준)')
-b2 = ax.bar(x+wdt/2, nit_, wdt, color='#d62728', label='야간 (야간 확인 20곳 기준)')
+b1 = ax.bar(x-wdt/2, day_, wdt, color='#4c72b0', label=f'주간 (전체 {N_SH}곳 기준)')
+b2 = ax.bar(x+wdt/2, nit_, wdt, color='#d62728', label=f"야간 (야간 확인 {R['night_shelters']}곳 기준)")
 for bs in (b1, b2):
     for b in bs:
         ax.text(b.get_x()+b.get_width()/2, b.get_height()+1.5, f'{b.get_height():.0f}%',
                 ha='center', fontsize=12, fontweight='bold')
 ax.set_xticks(x); ax.set_xticklabels(cats, fontsize=11)
 ax.set_ylabel('도보 500m 내 쉼터 없는 격자 비율 (%)'); ax.set_ylim(0, 112)
-ax.set_title('(B) 시간 미스매치: 야간에는 주거지역도 82%가 커버 밖', fontsize=12)
+ax.set_title(f"(B) 시간 미스매치: 야간에는 주거지역도 {R['res_uncov500_night']:.0f}%가 커버 밖", fontsize=12)
 ax.legend(fontsize=10); ax.spines[['top','right']].set_visible(False)
-fig.suptitle('[그림 2] 시간 미스매치 — 행정안전부 무더위쉼터 데이터(안산시 330곳) 운영시간 필드 분석', fontsize=11)
+fig.suptitle(f'[그림 2] 시간 미스매치 — 행정안전부 무더위쉼터 데이터(안산시 {N_SH}곳) 운영시간 필드 분석', fontsize=11)
 fig.tight_layout()
 fig.savefig(FIGURES_DIR / '그림2_시간미스매치_운영공백.png', dpi=170, bbox_inches='tight')
 plt.close(fig)

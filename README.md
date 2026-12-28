@@ -67,7 +67,7 @@ python src/02_analyze_shelter_mismatch.py
 python src/03_make_figures.py
 ```
 
-실행 후 `data/results/results.json`과 `outputs/figures/`의 그림 파일이 생성됩니다.
+실행 후 `data/processed/results_raw.json`(02 스크립트가 계산한 원시 지표)과 `outputs/figures/`의 그림 파일이 생성됩니다. `data/results/results.json`은 기획서 수치 요약본이며 스크립트가 덮어쓰지 않습니다.
 
 ## 산출물
 
